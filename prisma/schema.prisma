@@ -1,0 +1,295 @@
+// Breakeven Events data model.
+// Docs: docs/ARCHITECTURE.md
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ORGANIZER
+  BRAND
+  ADMIN
+}
+
+enum EventStatus {
+  DRAFT
+  RESEARCHING
+  NEEDS_INFO
+  READY
+}
+
+enum BrandSource {
+  SEED
+  RESEARCH
+  APPLICANT
+}
+
+enum BrandStatus {
+  PENDING
+  ACTIVE
+  REJECTED
+}
+
+enum Confidence {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum DealStage {
+  SUGGESTED
+  CONTACTED
+  REPLIED
+  NEGOTIATING
+  WON
+  LOST
+}
+
+enum OutreachStatus {
+  DRAFT
+  APPROVED
+  SENT
+  FAILED
+  REPLIED
+}
+
+enum JobType {
+  RESEARCH
+  SEND_OUTREACH
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+}
+
+// ---------- Auth.js tables ----------
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  role          Role      @default(ORGANIZER)
+  organization  String?
+  autoSend      Boolean   @default(false) // approve-first by default
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts Account[]
+  sessions Session[]
+  events   Event[]
+  brands   Brand[]
+  activity ActivityEvent[]
+}
+
+model Account {
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, providerAccountId])
+}
+
+model Session {
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@id([identifier, token])
+}
+
+// ---------- Events (organizers) ----------
+
+model Event {
+  id             String      @id @default(cuid())
+  ownerId        String
+  owner          User        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name           String
+  type           String // e.g. "music festival", "tech meetup"
+  city           String
+  date           DateTime?
+  audienceSize   Int?
+  demographics   String? // who comes: ages, interests, etc.
+  description    String?
+  needs          String? // what they need: cash, product, venue, prizes...
+  packages       String? // sponsorship packages offered, free text
+  budgetGoal     Int? // amount needed to break even (USD), optional
+  status         EventStatus @default(DRAFT)
+  lastResearchAt DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  matches   Match[]
+  questions ClarifyingQuestion[]
+  activity  ActivityEvent[]
+}
+
+model ClarifyingQuestion {
+  id        String   @id @default(cuid())
+  eventId   String
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  question  String
+  answer    String?
+  createdAt DateTime @default(now())
+}
+
+// ---------- Brands ----------
+
+model Brand {
+  id             String      @id @default(cuid())
+  name           String
+  website        String?
+  industry       String?
+  description    String?
+  targetAudience String?
+  regions        String[] // cities/regions, or "national"/"global"
+  interests      String[] // event types they like, e.g. "music", "fitness"
+  budgetRange    String? // free text, e.g. "$1k-$10k" (only if the brand says so)
+  contactEmail   String?
+  source         BrandSource @default(RESEARCH)
+  status         BrandStatus @default(ACTIVE)
+  isSample       Boolean     @default(false) // seed/sample data - never emailed
+  ownerUserId    String? // set for brand applicants
+  owner          User?       @relation(fields: [ownerUserId], references: [id], onDelete: SetNull)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  evidence Evidence[]
+  matches  Match[]
+
+  @@index([status, source])
+}
+
+// Proof of recent activity (sponsorships, campaigns, news) with a source link.
+model Evidence {
+  id        String    @id @default(cuid())
+  brandId   String
+  brand     Brand     @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  kind      String // "sponsorship" | "campaign" | "news" | "other"
+  title     String
+  url       String
+  date      DateTime?
+  summary   String?
+  createdAt DateTime  @default(now())
+
+  @@unique([brandId, url])
+}
+
+// ---------- Matching, outreach, deals ----------
+
+model Match {
+  id         String     @id @default(cuid())
+  eventId    String
+  event      Event      @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  brandId    String
+  brand      Brand      @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  score      Int // 0-100
+  confidence Confidence
+  reasons    Json // string[] - why it fits
+  concerns   Json // string[] - what's unclear or weak
+  checks     Json? // rules-based factor breakdown
+  aiUsed     Boolean    @default(false)
+  stage      DealStage  @default(SUGGESTED)
+  dismissed  Boolean    @default(false)
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  outreach Outreach[]
+
+  @@unique([eventId, brandId])
+}
+
+model Outreach {
+  id         String         @id @default(cuid())
+  matchId    String
+  match      Match          @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  toEmail    String?
+  subject    String
+  body       String
+  status     OutreachStatus @default(DRAFT)
+  dryRun     Boolean        @default(false)
+  providerId String?
+  error      String?
+  sentAt     DateTime?
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  replies InboundMessage[]
+}
+
+model InboundMessage {
+  id         String    @id @default(cuid())
+  outreachId String?
+  outreach   Outreach? @relation(fields: [outreachId], references: [id], onDelete: SetNull)
+  fromEmail  String
+  toEmail    String?
+  subject    String?
+  text       String?
+  providerId String?   @unique
+  receivedAt DateTime  @default(now())
+}
+
+// ---------- Jobs, activity, settings ----------
+
+model Job {
+  id        String    @id @default(cuid())
+  type      JobType
+  status    JobStatus @default(QUEUED)
+  payload   Json
+  attempts  Int       @default(0)
+  error     String?
+  runAfter  DateTime  @default(now())
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([status, runAfter])
+}
+
+// Powers the live activity feed and dashboard refresh.
+model ActivityEvent {
+  id        String   @id @default(cuid())
+  userId    String? // who should see it (null = admin only)
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventId   String?
+  event     Event?   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  type      String
+  message   String
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+}
+
+model Setting {
+  key   String @id
+  value String
+}
