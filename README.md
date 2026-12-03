@@ -22,7 +22,7 @@ Website: https://breakevenevents.com (set with `NEXT_PUBLIC_SITE_URL`)
 | Realtime | Live feed and auto-refreshing dashboards via Server-Sent Events from the database (polling fallback). |
 | Reply tracking | Webhook for Resend inbound email. Replies are linked to the pitch and move the deal to "Replied". |
 
-How the AI and realtime parts work: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+How the AI and realtime parts work: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Agent API (external assistant does the research for free): [docs/AGENT_API.md](docs/AGENT_API.md).
 
 Stack: Next.js 15 (App Router, TypeScript), Tailwind CSS 4, Prisma 6 + Postgres (Neon), Auth.js v5 + Resend.
 
@@ -123,3 +123,4 @@ The webhook verifies Resend's (Svix) signature, ignores duplicates, and falls ba
 | `GET /api/activity/stream` | Live activity (Server-Sent Events). |
 | `POST /api/webhooks/resend-inbound` | Resend `email.received` webhook. |
 | `GET /api/health` | Health check (database + which integrations are on). |
+| `/api/agent/*` | Agent API for the external assistant that does brand research when no AI/search keys are set (needs `CRON_SECRET`). See [docs/AGENT_API.md](docs/AGENT_API.md). |

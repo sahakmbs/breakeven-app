@@ -24,7 +24,8 @@ export async function runResearch(eventId: string): Promise<void> {
   const ownerId = event.ownerId;
 
   await db.event.update({ where: { id: eventId }, data: { status: "RESEARCHING" } });
-  await logActivity({ userId: ownerId, eventId, type: "research.started", message: `Looking for sponsors for ${event.name}...` });
+  if (!features.agentMode)
+    await logActivity({ userId: ownerId, eventId, type: "research.started", message: `Looking for sponsors for ${event.name}...` });
 
   const answers = event.questions.filter((q) => q.answer).map((q) => `${q.question} ${q.answer}`).join(" ");
   const input: EventInput = {
@@ -47,7 +48,7 @@ export async function runResearch(eventId: string): Promise<void> {
   // 2. Score all active brands
   const maxMatches = await getNumberSetting("maxMatchesPerEvent");
   let brands: BrandWithEvidence[] = await db.brand.findMany({
-    where: { status: "ACTIVE" },
+    where: { status: "ACTIVE", ...(features.agentMode ? { isSample: false } : {}) }, // no sample data when the agent does the research
     include: { evidence: { orderBy: { date: "desc" }, take: 10 } },
     take: 500,
   });
@@ -141,13 +142,21 @@ export async function runResearch(eventId: string): Promise<void> {
   }
   const unanswered = await db.clarifyingQuestion.count({ where: { eventId, answer: null } });
   const needsInfo = unanswered > 0 && (topConfidence === "LOW" || top.length === 0);
+  // Agent mode with nothing found: keep the event "Researching" so the dashboard shows
+  // "Researching brands… (usually within a few hours)" until the external agent adds matches.
+  const realMatches = features.agentMode
+    ? await db.match.count({ where: { eventId, brand: { isSample: false } } })
+    : top.length;
+  const waitingForAgent = features.agentMode && realMatches === 0 && !needsInfo;
 
   await db.event.update({
     where: { id: eventId },
-    data: { status: needsInfo ? "NEEDS_INFO" : "READY", lastResearchAt: new Date() },
+    data: { status: needsInfo ? "NEEDS_INFO" : waitingForAgent ? "RESEARCHING" : "READY", lastResearchAt: new Date() },
   });
 
   if (!top.length) {
+    if (waitingForAgent) return;
+    if (features.agentMode) return; // don't announce "no matches" while the agent may still add some
     await logActivity({ userId: ownerId, eventId, type: "research.none", message: `No good sponsor matches yet for ${event.name}. Answer a few questions so we can do better.` });
     return;
   }

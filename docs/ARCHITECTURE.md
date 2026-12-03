@@ -92,3 +92,16 @@ Every meaningful step writes a row to `ActivityEvent` (`src/lib/activity.ts`), t
 - Every server action checks the signed-in user owns the record (admins can see all).
 - Cron and job routes need `CRON_SECRET` (or admin). The inbound webhook needs a valid signature in production.
 - Secrets live only in environment variables; `.env*` is git-ignored except `.env.example`.
+
+## 8. Agent mode (no paid AI/search keys)
+
+When neither `AI_API_KEY` nor a search key is set, `features.agentMode` is on. An external assistant does the
+research through the **Agent API** (`/api/agent/*`, auth `Authorization: Bearer <CRON_SECRET>`), over HTTPS.
+See [AGENT_API.md](AGENT_API.md).
+
+- The built-in research job skips sample brands and doesn't announce "no matches". New events with no matches stay
+  `RESEARCHING`, and the event page shows "Researching brands… (usually within a few hours)".
+- The agent lists pending events (`GET /api/agent/pending`), upserts brands (`POST /api/agent/brands`), writes matches
+  and pitch drafts (`POST /api/agent/matches`), and asks follow-ups (`POST /api/agent/questions`).
+- Agent pitch drafts are always `DRAFT` (approve-first). The agent cannot approve or send.
+- `GET /api/agent/activity?since=` is the monitoring feed (activity, signups, new events, replies, approvals).

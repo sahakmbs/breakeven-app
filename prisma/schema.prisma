@@ -175,6 +175,8 @@ model Brand {
   interests      String[] // event types they like, e.g. "music", "fitness"
   budgetRange    String? // free text, e.g. "$1k-$10k" (only if the brand says so)
   contactEmail   String?
+  contactEmailSourceUrl  String? // public page where the contact email was found (never guessed)
+  contactEmailConfidence Confidence? // how sure we are that contactEmail is right
   source         BrandSource @default(RESEARCH)
   status         BrandStatus @default(ACTIVE)
   isSample       Boolean     @default(false) // seed/sample data - never emailed

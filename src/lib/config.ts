@@ -13,6 +13,13 @@ export const features = {
   get outreachDryRun() {
     return !process.env.AUTH_RESEND_KEY || process.env.OUTREACH_DRY_RUN === "true";
   },
+  /**
+   * True when neither AI nor web search keys are set. Then the external agent
+   * (see docs/AGENT_API.md) does the brand research through /api/agent/*.
+   */
+  get agentMode() {
+    return !this.ai && !this.search;
+  },
   get inbound() {
     return Boolean(process.env.INBOUND_REPLY_ADDRESS);
   },

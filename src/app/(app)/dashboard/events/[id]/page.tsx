@@ -26,7 +26,8 @@ export default async function EventPage({ params, searchParams }: { params: Prom
   });
   if (!event || (event.ownerId !== user.id && user.role !== "ADMIN")) notFound();
   const showDismissed = sp.dismissed === "1";
-  const matches = event.matches.filter((m) => showDismissed || !m.dismissed);
+  // No sample data in production: hide matches to sample brands when the agent does the research.
+  const matches = event.matches.filter((m) => (showDismissed || !m.dismissed) && !(features.agentMode && m.brand.isSample));
   const open = event.questions.filter((q) => !q.answer);
   const feed = await getFeed({ userId: event.ownerId, all: false }, 8);
   const lowShare = matches.length ? matches.filter((m) => m.confidence === "LOW").length / matches.length : 1;
@@ -45,7 +46,9 @@ export default async function EventPage({ params, searchParams }: { params: Prom
 
       {sp.new && event.status === "RESEARCHING" && (
         <p className="mb-6 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
-          Got it! We&apos;re looking for sponsors now. This page updates by itself. It usually takes under a minute.
+          {features.agentMode
+            ? "Got it! We're researching brands for your event. This page updates by itself, usually within a few hours."
+            : "Got it! We're looking for sponsors now. This page updates by itself. It usually takes under a minute."}
         </p>
       )}
 
@@ -79,14 +82,21 @@ export default async function EventPage({ params, searchParams }: { params: Prom
               <b>Heads up:</b> most matches have low confidence. That usually means your event is unusual or some details are missing. Answer the questions above to improve them.
             </p>
           )}
-          {!features.search && (
+          {!features.search && !features.agentMode && (
             <p className="text-xs text-slate-500">Live web research is off, so matches come from brands already in our database. Add a search key to turn it on.</p>
           )}
           {matches.length === 0 ? (
-            <Empty
-              title={event.status === "RESEARCHING" ? "Looking for sponsors..." : "No matches yet"}
-              body={event.status === "RESEARCHING" ? "Hang tight. Results show up here automatically." : "Answer the questions above, or add more details, then search again."}
-            />
+            features.agentMode ? (
+              <Empty
+                title="Researching brands… (usually within a few hours)"
+                body="We're looking for real brands that fit your event. Matches and draft pitch emails show up here by themselves. Nothing is sent without your approval."
+              />
+            ) : (
+              <Empty
+                title={event.status === "RESEARCHING" ? "Looking for sponsors..." : "No matches yet"}
+                body={event.status === "RESEARCHING" ? "Hang tight. Results show up here automatically." : "Answer the questions above, or add more details, then search again."}
+              />
+            )
           ) : (
             matches.map((m) => {
               const reasons = (m.reasons as string[]) || [];
